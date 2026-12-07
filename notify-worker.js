@@ -1,5 +1,7 @@
 /* ============================================================
-   Terminal · BİLDİRİM WORKER  ·  V-13.19 (AI yorumu claude-opus-5-5, eski model kimlikleri çevrilir)
+   Terminal · BİLDİRİM WORKER  ·  V-13.20 (aynı hissenin birden fazla pozisyonu: "SEMBOL·2" gibi
+   iç anahtarlar; fiyat, bilanço ve mesajlarda gerçek sembol kullanılır)
+   V-13.19 (AI yorumu claude-opus-5-5, eski model kimlikleri çevrilir)
    V-13.18 (/proxy: uygulamanın CORS yedeği, allorigins yerine)
    V-13.17 (haber push'u kaldırıldı; ödeme bildirimi önce ve
    günlük sınırdan muaf; teslim edilemeyen bildirim yeniden denenir; ödeme/haftalık WhatsApp'a
@@ -593,7 +595,7 @@ function computeSummary(k) {
 function usd(n) { const neg = n < 0; n = Math.abs(Math.round(n)); return (neg ? "-" : "") + n.toLocaleString("en-US") + " $"; }
 function sg(n, d = 2) { return (n >= 0 ? "+" : "") + n.toFixed(d); }
 function trTime(iso) { try { const d = iso ? new Date(iso) : new Date(); return d.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) { return "—"; } }
-function moversLine(a) { return a.map(p => `${p.t} ${sg(num(p.day), 1)}%`).join(" · ") || "—"; }
+function moversLine(a) { return a.map(p => `${baseSym(p.t)} ${sg(num(p.day), 1)}%`).join(" · ") || "—"; }
 function buildDaily(s, state) {
   return ["📊 *Terminal · Günlük Özet*", `Toplam: *${usd(s.grand)}*`,
     `Bugün: ${usd(s.todayPL)} (${sg(s.todayPLp)}%)`,
@@ -630,8 +632,12 @@ function weekPerformers(k) {
 /* ---------- CANLI FİYAT (uygulamayla aynı kaynaklar) ---------- */
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function ua() { return { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36" }; }
+/* V-13.20: aynı hisse birden fazla pozisyonda tutulabiliyor (farklı borsa/kaldıraç) — ek
+   kopyaların iç anahtarı "SEMBOL·2", "SEMBOL·TR" gibi. Fiyat ayraçtan önceki gerçek sembolle
+   çekilir ve aynı sembolün tüm kopyalarına yazılır. */
+const baseSym = t => String(t || "").split("·")[0];
 function setStockPrice(positions, sym, price, dp) {
-  positions.forEach(p => { if (!p.cg && p.t && p.t.toUpperCase() === sym.toUpperCase()) {
+  positions.forEach(p => { if (!p.cg && p.t && baseSym(p.t).toUpperCase() === sym.toUpperCase()) {
     p.price = price; if (dp != null && !isNaN(+dp)) p.day = +(+dp).toFixed(2);
     p.srcAt = Date.now(); p.src = "live";   // P.8: cihazlar arası merge fiyatı bununla ayırt ediyor
   } });
@@ -669,7 +675,7 @@ async function fetchLivePrices(env, keys, budget) {
      bu da strateji bazında sürekli %0,00 görünmesine yol açıyordu) — kullanıcının kendi
      anahtarı geçerliyken bile. Artık apiKeyOf ile aynı sıra (env → keys.apiKeys) izleniyor. */
   const fh = apiKeyOf(env, keys, "finnhub");
-  const stocks = [...new Set(positions.filter(p => !p.cg && !p.manual && p.t).map(p => p.t.toUpperCase()))];
+  const stocks = [...new Set(positions.filter(p => !p.cg && !p.manual && p.t).map(p => baseSym(p.t).toUpperCase()))];
   const failSyms = [];
   if (fh) {
     for (let si = 0; si < stocks.length; si++) {
@@ -1551,7 +1557,7 @@ async function runPushChecks(env, out){
     if(!lim||Math.abs(d)<lim)continue;
     const kk="mv|"+p.t+"|"+(d>0?"up":"dn");
     if(alerted[kk])continue;
-    if(await push({title:`${d>0?"📈":"📉"} ${p.t} ${sg(d,1)}%`,body:`${p.t} bugün ${sg(d,1)}% · fiyat ${p.price}`,tag:"move-"+p.t,url:"/"}))
+    if(await push({title:`${d>0?"📈":"📉"} ${baseSym(p.t)} ${sg(d,1)}%`,body:`${baseSym(p.t)} bugün ${sg(d,1)}% · fiyat ${p.price}`,tag:"move-"+p.t,url:"/"}))
       { lines.push(p.t+" "+sg(d,1)+"%"); alerted[kk]=1; }
   }
 
@@ -2015,7 +2021,7 @@ async function refreshEarnings(env, dry) {
     ...positions.filter(x => x && x.t && !x.cg && !x.manual && num(x.qty) !== 0),
     ...watch.filter(x => x && x.t && !x.cg && !x.manual)
   ];
-  const syms = [...new Set(items.map(x => x.t.toUpperCase()))];
+  const syms = [...new Set(items.map(x => baseSym(x.t).toUpperCase()))];
   const from = trShift(0), to = trShift(120);
   let ok = 0;
   const map = {};
@@ -2034,7 +2040,7 @@ async function refreshEarnings(env, dry) {
   const fresh = await fetchState(env);
   const fk = fresh.keys || {};
   [...(fk.positions || []), ...(fk.watch || [])].forEach(x => {
-    const m = x && x.t && map[x.t.toUpperCase()];
+    const m = x && x.t && map[baseSym(x.t).toUpperCase()];
     if (m) { x.earn = m.earn; x.earnEps = m.earnEps; x.earnHour = m.earnHour; x.earnAt = Date.now(); }
   });
   if (dry) return `[DRY] ${ok}/${syms.length} sembol bulundu (KV'ye yazılmadı)`;
@@ -2422,7 +2428,7 @@ function insiderUniverse(keys) {
   const closed = p => (+p.qty || 0) <= 1e-6;
   const a = (keys.positions || []).filter(p => p && !p.manual && !p.cg && !closed(p));
   const b = (keys.watch || []).filter(p => p && !p.manual && !p.cg);
-  return [...new Set(a.concat(b).map(p => String(p.t || "").toUpperCase()).filter(Boolean))];
+  return [...new Set(a.concat(b).map(p => baseSym(p.t).toUpperCase()).filter(Boolean))];
 }
 /* V-11.4: dosya ~1,1 MB. JSON.parse + 10.000 kayıtlık nesne kurmak Worker'ın CPU
    sınırını aşıyordu ve harita sessizce boş kalıyordu (tabloda her sembol "CIK bulunamadı").
@@ -2816,8 +2822,8 @@ function pctList(arr) { return arr.map(x => `${x.t} ${sg(x.pct, 1)}%`).join(" ·
 function earningsOn(keys, date) {
   const all = [...(keys.positions || []), ...(keys.watch || [])].filter(x => x && x.earn === date);
   const seen = {}; const out = [];
-  all.forEach(x => { const k = x.t.toUpperCase(); if (seen[k]) return; seen[k] = 1;
-    out.push(x.t + (x.earnEps != null ? ` (EPS bek. ${x.earnEps})` : "")); });
+  all.forEach(x => { const k = baseSym(x.t).toUpperCase(); if (seen[k]) return; seen[k] = 1;
+    out.push(baseSym(x.t) + (x.earnEps != null ? ` (EPS bek. ${x.earnEps})` : "")); });
   return out;
 }
 
@@ -2873,8 +2879,8 @@ async function buildMorning(env, send, shared) {
   L.push(head("Trade", gp("Trade"), "Exposure " + usd(tradeExp)));
   if (Object.keys(mkt).some(k => mkt[k] && mkt[k].stale)) L.push("* son bilinen değer");
   L.push("");
-  L.push(`🟢 ${pctList((s.gainers || []).map(p => ({ t: p.t, pct: num(p.day) })))}`);
-  L.push(`🔴 ${pctList((s.losers || []).map(p => ({ t: p.t, pct: num(p.day) })))}`);
+  L.push(`🟢 ${pctList((s.gainers || []).map(p => ({ t: baseSym(p.t), pct: num(p.day) })))}`);
+  L.push(`🔴 ${pctList((s.losers || []).map(p => ({ t: baseSym(p.t), pct: num(p.day) })))}`);
   L.push(`📊 ${openPos.length} üründen · ${pos} pozitif · ${neg} negatif`);
   /* V-11.1 (#7): target yakını · bütçe aşımı · göreli performans */
   const nt = nearTargets(keys, 5), bo = budgetOver(keys), rp = relPerf(dayPct, mkt);
@@ -2892,7 +2898,7 @@ async function buildMorning(env, send, shared) {
   }
   /* V-11.1 (#13): dünkü hareket edenlerin haber başlıkları — bütçe kalırsa (V-13.3: artık
      fonksiyon başındaki tek paylaşılan bütçeden düşer, ayrı bir subBudget(8) değil) */
-  const newsSyms = [...new Set([...(s.gainers || []), ...(s.losers || [])].map(x => x && x.t).filter(Boolean))].slice(0, 4);
+  const newsSyms = [...new Set([...(s.gainers || []), ...(s.losers || [])].map(x => x && baseSym(x.t)).filter(Boolean))].slice(0, 4);
   const news = await newsFor(env, keys, newsSyms, budget);
   if (news.length) {
     L.push("*Haber*");
